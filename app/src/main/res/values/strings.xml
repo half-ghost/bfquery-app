@@ -1,0 +1,51 @@
+<resources>
+    <string name="app_name">bf查询</string>
+    <string name="menu_login">我的</string>
+    <string name="menu_query">查询</string>
+    <string name="menu_about">关于</string>
+    <string name="drawer_open">打开导航抽屉</string>
+    <string name="drawer_close">关闭导航抽屉</string>
+    <string name="title_login">我的</string>
+    <string name="title_query">查询</string>
+    <string name="title_about">关于</string>
+    <string name="title_web_login">EA 账号登录</string>
+    <string name="placeholder_login">登录页面（置空）</string>
+    <string name="placeholder_query">查询页面（置空）</string>
+    <string name="placeholder_about">关于页面（置空）</string>
+    <string name="status_cookie_success">登录成功！Cookie 已抓取并保存，页面将在 3 秒后自动关闭...</string>
+    <string name="status_logged_in">已登录</string>
+    <string name="status_not_logged_in">未登录</string>
+    <string name="btn_login">登录</string>
+    <string name="btn_click_to_login">点击登录</string>
+    <string name="btn_logout">退出登录</string>
+    <string name="btn_relogin">重新登录</string>
+
+    <!-- 查询页字符串 -->
+    <string name="hint_player_name">请输入玩家 ID / 昵称</string>
+    <string name="btn_search">搜索</string>
+    <string name="label_version">版本</string>
+    <string name="label_platform">平台</string>
+    <string name="game_bf1">战地1</string>
+    <string name="game_bf4">战地4</string>
+    <string name="game_bfv">战地5</string>
+    <string name="platform_pc">PC</string>
+    <string name="platform_ps">PlayStation</string>
+    <string name="platform_xbox">Xbox</string>
+    <string name="title_query_result">战绩查询结果</string>
+    <string name="status_query_success">查询成功</string>
+    <string name="status_query_failed">查询失败</string>
+    <string name="msg_login_required">请先在【我的】页完成 EA 账号登录</string>
+    <string name="msg_input_empty">请输入要查询的玩家 ID / 昵称</string>
+
+    <!-- 关于页字符串 -->
+    <string name="label_app_version">版本：%s</string>
+
+    <!-- 战绩统计标签 -->
+    <string name="label_rank">等级</string>
+    <string name="label_play_time">游戏时长</string>
+    <string name="label_kills">击杀数</string>
+    <string name="label_kd">K/D</string>
+    <string name="label_kpm">KPM</string>
+    <string name="label_rounds">游戏局数</string>
+    <string name="status_not_owned">未拥有 / 暂无战绩数据</string>
+</resources>

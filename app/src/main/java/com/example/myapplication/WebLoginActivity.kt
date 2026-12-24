@@ -9,6 +9,7 @@ import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.TextView
@@ -22,6 +23,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 class WebLoginActivity : AppCompatActivity() {
 
@@ -102,7 +104,7 @@ class WebLoginActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 Log.d(TAG, "onPageStarted: $url")
-                url?.let { checkAndExtractCookies(it) }
+                checkAndExtractCookies()
             }
 
             override fun shouldOverrideUrlLoading(
@@ -111,28 +113,53 @@ class WebLoginActivity : AppCompatActivity() {
             ): Boolean {
                 val url = request?.url?.toString()
                 Log.d(TAG, "shouldOverrideUrlLoading: $url")
-                url?.let { checkAndExtractCookies(it) }
+                checkAndExtractCookies()
                 return false
+            }
+
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): WebResourceResponse? {
+                runOnUiThread {
+                    checkAndExtractCookies()
+                }
+                return super.shouldInterceptRequest(view, request)
             }
 
             override fun onLoadResource(view: WebView?, url: String?) {
                 super.onLoadResource(view, url)
-                url?.let { checkAndExtractCookies(it) }
+                checkAndExtractCookies()
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 Log.d(TAG, "onPageFinished: $url")
-                url?.let { checkAndExtractCookies(it) }
+                checkAndExtractCookies()
+
+                // Evaluate JS document.cookie as a fallback
+                webView.evaluateJavascript("document.cookie") { jsCookie ->
+                    if (!jsCookie.isNullOrEmpty() && jsCookie != "null") {
+                        val cookieMap = parseCookieString(jsCookie)
+                        if (capturedRemid == null && cookieMap.containsKey("remid")) {
+                            capturedRemid = cookieMap["remid"]
+                        }
+                        if (capturedSid == null && cookieMap.containsKey("sid")) {
+                            capturedSid = cookieMap["sid"]
+                        }
+                        if (capturedRemid != null && capturedSid != null) {
+                            checkCompletion()
+                        }
+                    }
+                }
             }
         }
 
-        // Background polling loop to detect cookies immediately as soon as EA sets them
+        // 200ms 高频极速轮询协程：跨多 Domain 检查 CookieManager
         lifecycleScope.launch {
             while (!countdownStarted) {
-                delay(500)
-                val currentUrl = webView.url ?: LOGIN_URL
-                checkAndExtractCookies(currentUrl)
+                delay(200)
+                checkAndExtractCookies()
             }
         }
 
@@ -140,35 +167,45 @@ class WebLoginActivity : AppCompatActivity() {
         webView.loadUrl(LOGIN_URL)
     }
 
-    private fun checkAndExtractCookies(currentUrl: String) {
+    private fun checkAndExtractCookies() {
         if (countdownStarted) return
 
         val cookieManager = CookieManager.getInstance()
         cookieManager.flush()
 
+        val currentUrl = webView.url ?: LOGIN_URL
         val targetUrls = listOf(
-            currentUrl,
+            "https://accounts.ea.com",
             "https://accounts.ea.com/",
+            "https://accounts.ea.com/connect/auth",
+            "https://companion-api.battlefield.com",
             "https://companion-api.battlefield.com/",
             "https://companion-api.battlefield.com/companion/sso",
+            "https://ea.com",
             "https://ea.com/",
-            "https://battlefield.com/"
+            "https://battlefield.com",
+            "https://battlefield.com/",
+            "https://sparta-gw-bf1.battlelog.com",
+            currentUrl
         )
 
         for (url in targetUrls) {
-            val cookieStr = cookieManager.getCookie(url) ?: continue
-            if (cookieStr.isNotEmpty()) {
-                Log.d(TAG, "Cookies for [$url]: $cookieStr")
-            }
-            val cookieMap = parseCookieString(cookieStr)
+            val cookieStr = try {
+                cookieManager.getCookie(url)
+            } catch (e: Exception) {
+                null
+            } ?: continue
 
-            if (capturedRemid == null && cookieMap.containsKey("remid")) {
-                capturedRemid = cookieMap["remid"]
-                Log.d(TAG, "Successfully captured remid: $capturedRemid")
-            }
-            if (capturedSid == null && cookieMap.containsKey("sid")) {
-                capturedSid = cookieMap["sid"]
-                Log.d(TAG, "Successfully captured sid: $capturedSid")
+            if (cookieStr.isNotEmpty()) {
+                val cookieMap = parseCookieString(cookieStr)
+                if (capturedRemid == null && cookieMap.containsKey("remid")) {
+                    capturedRemid = cookieMap["remid"]
+                    Log.d(TAG, "Successfully captured remid from [$url]: $capturedRemid")
+                }
+                if (capturedSid == null && cookieMap.containsKey("sid")) {
+                    capturedSid = cookieMap["sid"]
+                    Log.d(TAG, "Successfully captured sid from [$url]: $capturedSid")
+                }
             }
         }
 
@@ -186,7 +223,7 @@ class WebLoginActivity : AppCompatActivity() {
                 val key = parts[0].trim()
                 val value = parts[1].trim()
                 map[key] = value
-                map[key.lowercase()] = value
+                map[key.lowercase(Locale.US)] = value
             }
         }
         return map
@@ -201,7 +238,7 @@ class WebLoginActivity : AppCompatActivity() {
                 statusBanner.visibility = View.VISIBLE
             }
             lifecycleScope.launch {
-                delay(2000)
+                delay(1500)
                 finish()
             }
         }

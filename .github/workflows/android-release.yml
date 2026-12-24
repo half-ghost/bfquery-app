@@ -76,31 +76,24 @@ jobs:
           name: release-apk
           path: release-assets
 
-      - name: Create or update release
+      - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             TAG_NAME="${GITHUB_REF_NAME}"
-            gh release create "$TAG_NAME" release-assets/app-release.apk \
-              --title "Release $TAG_NAME" \
-              --notes "Release build for $TAG_NAME."
+            TITLE="Release ${TAG_NAME}"
+            NOTES="Release build for \`${TAG_NAME}\`."
           else
-            TAG_NAME="latest"
             SHORT_SHA="${GITHUB_SHA::7}"
-            if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-              gh release upload "$TAG_NAME" release-assets/app-release.apk --clobber
-              gh release edit "$TAG_NAME" \
-                --target "$GITHUB_SHA" \
-                --title "Latest release ($SHORT_SHA)" \
-                --notes "Latest release build from \`main\` commit \`$GITHUB_SHA\`." \
-                --prerelease
-            else
-              gh release create "$TAG_NAME" release-assets/app-release.apk \
-                --target "$GITHUB_SHA" \
-                --title "Latest release ($SHORT_SHA)" \
-                --notes "Latest release build from \`main\` commit \`$GITHUB_SHA\`." \
-                --prerelease
-            fi
+            BUILD_TIME="$(date -u +%Y%m%d-%H%M%S)"
+            TAG_NAME="build-${BUILD_TIME}-${SHORT_SHA}"
+            TITLE="Release ${TAG_NAME}"
+            NOTES="Automated release build from \`main\` commit \`${GITHUB_SHA}\`."
           fi
+
+          gh release create "$TAG_NAME" release-assets/app-release.apk \
+            --target "$GITHUB_SHA" \
+            --title "$TITLE" \
+            --notes "$NOTES"

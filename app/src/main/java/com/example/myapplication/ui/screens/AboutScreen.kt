@@ -1,5 +1,7 @@
 package com.example.myapplication.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,11 +12,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
@@ -39,6 +39,8 @@ fun AboutScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val versionName = rememberVersionName(context)
     val scrollState = rememberScrollState()
+
+    val githubRepoUrl = "https://github.com/half-ghost/bfquery-app"
 
     Column(
         modifier = modifier
@@ -85,8 +87,8 @@ fun AboutScreen(modifier: Modifier = Modifier) {
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // 安卓原生设置风格：基本信息分类
-        PreferenceCategoryHeader(title = "基本信息")
+        // 安卓原生设置风格：应用信息分类
+        PreferenceCategoryHeader(title = "应用信息")
 
         ElevatedCard(
             modifier = Modifier.fillMaxWidth(),
@@ -96,6 +98,7 @@ fun AboutScreen(modifier: Modifier = Modifier) {
             )
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
+                // 1. 应用版本
                 PreferenceItem(
                     title = "应用版本",
                     subtitle = versionName,
@@ -103,41 +106,23 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
+                // 2. 项目地址 (点击跳转系统浏览器)
                 PreferenceItem(
-                    title = "支持游戏",
-                    subtitle = "战地1 (Battlefield 1)、战地4 (Battlefield 4)、战地5 (Battlefield V)",
-                    icon = Icons.Outlined.SportsEsports
+                    title = "项目地址",
+                    subtitle = githubRepoUrl,
+                    icon = Icons.Outlined.Code,
+                    onClick = {
+                        try {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(githubRepoUrl))
+                            context.startActivity(intent)
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                    }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-                PreferenceItem(
-                    title = "数据接口",
-                    subtitle = "EA Gateway & Companion Services",
-                    icon = Icons.Outlined.CloudSync
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // 安卓原生设置风格：关于与说明分类
-        PreferenceCategoryHeader(title = "关于与说明")
-
-        ElevatedCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.elevatedCardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer
-            )
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                PreferenceItem(
-                    title = "界面设计",
-                    subtitle = "Jetpack Compose & Material Design 3 (Dynamic Color)",
-                    icon = Icons.Outlined.Palette
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
+                // 3. 免责声明
                 PreferenceItem(
                     title = "免责声明",
                     subtitle = "本应用为第三方个人数据查询工具，与 Electronic Arts (EA) 或 DICE 无隶属关系。",

@@ -18,18 +18,33 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import com.example.myapplication.BfApiClient
 import com.example.myapplication.R
+import com.example.myapplication.SessionManager
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen() {
+    val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
+
+    // 启动应用时，若当前已登录，随机对已拥有的一个游戏版本做最简查询验证 Cookie，失效时按 NoneBot 逻辑自动刷新
+    LaunchedEffect(Unit) {
+        if (SessionManager.isLoggedIn(context) && SessionManager.shouldValidateOnStartup()) {
+            SessionManager.markStartupValidated()
+            if (SessionManager.getCachedAccountData(context) != null) {
+                BfApiClient.validateAndRefreshSessionOnStartup(context)
+            }
+        }
+    }
 
     val titles = listOf(
         stringResource(R.string.title_login),

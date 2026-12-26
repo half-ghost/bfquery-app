@@ -1,6 +1,9 @@
 package com.example.myapplication
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -8,13 +11,26 @@ import java.io.File
 data class UserSession(
     val remid: String,
     val sid: String,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val junoAccessToken: String? = null,
+    val junoRefreshToken: String? = null,
+    val junoExpiresAt: Long = 0L,
+    val glacierAccessToken: String? = null,
+    val glacierRefreshToken: String? = null,
+    val glacierExpiresAt: Long = 0L,
+    val isExpired: Boolean = false
 )
 
 object SessionManager {
 
     private const val SESSION_FILE_NAME = "user_session.json"
     private const val ACCOUNT_DATA_FILE_NAME = "user_account_data.json"
+
+    private val _sessionExpiredFlow = MutableStateFlow(false)
+    val sessionExpiredFlow: StateFlow<Boolean> = _sessionExpiredFlow.asStateFlow()
+
+    @Volatile
+    private var hasValidatedOnStartup = false
 
     private fun getSessionFile(context: Context): File {
         return File(context.filesDir, SESSION_FILE_NAME)
@@ -24,28 +40,141 @@ object SessionManager {
         return File(context.filesDir, ACCOUNT_DATA_FILE_NAME)
     }
 
-    fun saveSession(context: Context, remid: String, sid: String) {
+    @Synchronized
+    private fun writeSession(context: Context, session: UserSession) {
         val json = JSONObject().apply {
-            put("remid", remid)
-            put("sid", sid)
-            put("updatedAt", System.currentTimeMillis())
+            put("remid", session.remid)
+            put("sid", session.sid)
+            put("updatedAt", session.updatedAt)
+            put("junoAccessToken", session.junoAccessToken ?: "")
+            put("junoRefreshToken", session.junoRefreshToken ?: "")
+            put("junoExpiresAt", session.junoExpiresAt)
+            put("glacierAccessToken", session.glacierAccessToken ?: "")
+            put("glacierRefreshToken", session.glacierRefreshToken ?: "")
+            put("glacierExpiresAt", session.glacierExpiresAt)
+            put("isExpired", session.isExpired)
         }
-        val file = getSessionFile(context)
-        file.writeText(json.toString())
+        getSessionFile(context).writeText(json.toString())
+        _sessionExpiredFlow.value = session.isExpired
     }
 
+    @Synchronized
+    fun saveSession(context: Context, remid: String, sid: String) {
+        val fresh = UserSession(
+            remid = remid.trim(),
+            sid = sid.trim(),
+            updatedAt = System.currentTimeMillis(),
+            isExpired = false
+        )
+        writeSession(context, fresh)
+        hasValidatedOnStartup = true
+    }
+
+    @Synchronized
+    fun updateCookies(context: Context, newRemid: String?, newSid: String?) {
+        val current = getSession(context) ?: return
+        val updatedRemid = newRemid?.trim()?.takeIf { it.isNotEmpty() } ?: current.remid
+        val updatedSid = newSid?.trim()?.takeIf { it.isNotEmpty() } ?: current.sid
+        if (updatedRemid == current.remid && updatedSid == current.sid) return
+        writeSession(
+            context,
+            current.copy(
+                remid = updatedRemid,
+                sid = updatedSid,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    @Synchronized
+    fun saveJunoTokens(
+        context: Context,
+        accessToken: String,
+        refreshToken: String?,
+        expiresAt: Long
+    ) {
+        val current = getSession(context) ?: return
+        writeSession(
+            context,
+            current.copy(
+                junoAccessToken = accessToken,
+                junoRefreshToken = refreshToken?.takeIf { it.isNotEmpty() } ?: current.junoRefreshToken,
+                junoExpiresAt = expiresAt,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    @Synchronized
+    fun saveGlacierTokens(
+        context: Context,
+        accessToken: String,
+        refreshToken: String?,
+        expiresAt: Long
+    ) {
+        val current = getSession(context) ?: return
+        writeSession(
+            context,
+            current.copy(
+                glacierAccessToken = accessToken,
+                glacierRefreshToken = refreshToken?.takeIf { it.isNotEmpty() } ?: current.glacierRefreshToken,
+                glacierExpiresAt = expiresAt,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    @Synchronized
+    fun setSessionExpired(context: Context, expired: Boolean) {
+        _sessionExpiredFlow.value = expired
+        val current = getSession(context) ?: return
+        if (current.isExpired != expired) {
+            writeSession(context, current.copy(isExpired = expired))
+        }
+    }
+
+    fun shouldValidateOnStartup(): Boolean = !hasValidatedOnStartup
+
+    fun markStartupValidated() {
+        hasValidatedOnStartup = true
+    }
+
+    @Synchronized
     fun getSession(context: Context): UserSession? {
         val file = getSessionFile(context)
-        if (!file.exists()) return null
+        if (!file.exists()) {
+            _sessionExpiredFlow.value = false
+            return null
+        }
         return try {
             val content = file.readText()
             val json = JSONObject(content)
-            val remid = json.optString("remid", "")
-            val sid = json.optString("sid", "")
+            val remid = json.optString("remid", "").trim()
+            val sid = json.optString("sid", "").trim()
             val updatedAt = json.optLong("updatedAt", 0L)
-            if (remid.isNotEmpty() && sid.isNotEmpty()) {
-                UserSession(remid, sid, updatedAt)
+            val junoAccess = json.optString("junoAccessToken", "").ifEmpty { null }
+            val junoRefresh = json.optString("junoRefreshToken", "").ifEmpty { null }
+            val junoExp = json.optLong("junoExpiresAt", 0L)
+            val glacierAccess = json.optString("glacierAccessToken", "").ifEmpty { null }
+            val glacierRefresh = json.optString("glacierRefreshToken", "").ifEmpty { null }
+            val glacierExp = json.optLong("glacierExpiresAt", 0L)
+            val isExpired = json.optBoolean("isExpired", false)
+            if (remid.isNotEmpty() || sid.isNotEmpty()) {
+                _sessionExpiredFlow.value = isExpired
+                UserSession(
+                    remid = remid,
+                    sid = sid,
+                    updatedAt = updatedAt,
+                    junoAccessToken = junoAccess,
+                    junoRefreshToken = junoRefresh,
+                    junoExpiresAt = junoExp,
+                    glacierAccessToken = glacierAccess,
+                    glacierRefreshToken = glacierRefresh,
+                    glacierExpiresAt = glacierExp,
+                    isExpired = isExpired
+                )
             } else {
+                _sessionExpiredFlow.value = false
                 null
             }
         } catch (e: Exception) {
@@ -152,6 +281,7 @@ object SessionManager {
         }
     }
 
+    @Synchronized
     fun clearSession(context: Context) {
         val sessionFile = getSessionFile(context)
         if (sessionFile.exists()) {
@@ -161,5 +291,7 @@ object SessionManager {
         if (accountDataFile.exists()) {
             accountDataFile.delete()
         }
+        _sessionExpiredFlow.value = false
+        hasValidatedOnStartup = false
     }
 }

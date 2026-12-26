@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -46,6 +47,7 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +87,7 @@ fun LoginScreen(modifier: Modifier = Modifier) {
     // 直接在 Composition 首次加载时同步获取 Session 与缓存数据，零闪烁瞬间渲染！
     var session by remember { mutableStateOf<UserSession?>(SessionManager.getSession(context)) }
     var accountData by remember { mutableStateOf<UserAccountData?>(SessionManager.getCachedAccountData(context)) }
+    val isSessionExpired by SessionManager.sessionExpiredFlow.collectAsState()
     var isLoadingData by remember { mutableStateOf(false) }
     var isRefreshing by remember { mutableStateOf(false) }
     var selectedPlatformTab by remember { mutableIntStateOf(0) }
@@ -206,6 +209,46 @@ fun LoginScreen(modifier: Modifier = Modifier) {
                 val data = accountData
                 val avatarUrl = data?.profile?.avatarUrl ?: ""
                 val displayName = data?.profile?.displayName ?: "战地玩家"
+
+                // 若启动验证 / 查询时检测到登录态失效且自动刷新失败，则常驻提示
+                if (isSessionExpired) {
+                    ElevatedCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.elevatedCardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Warning,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "当前登录状态已失效",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Text(
+                                    text = "自动刷新失败，请点击下方「重新登录」以恢复战绩查询",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
 
                 // 个人头像与信息区域
                 ElevatedCard(

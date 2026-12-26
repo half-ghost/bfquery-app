@@ -37,8 +37,13 @@ class WebLoginActivity : AppCompatActivity() {
     private lateinit var progressBar: LinearProgressIndicator
     private lateinit var statusBanner: TextView
 
+    @Volatile
     private var capturedRemid: String? = null
+    @Volatile
     private var capturedSid: String? = null
+    @Volatile
+    private var reachedSsoCallback = false
+    @Volatile
     private var countdownStarted = false
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -62,11 +67,6 @@ class WebLoginActivity : AppCompatActivity() {
         toolbar.setNavigationOnClickListener {
             finish()
         }
-
-        // Configure CookieManager
-        val cookieManager = CookieManager.getInstance()
-        cookieManager.setAcceptCookie(true)
-        cookieManager.setAcceptThirdPartyCookies(webView, true)
 
         // Configure WebView Settings
         webView.settings.apply {
@@ -104,6 +104,9 @@ class WebLoginActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 Log.d(TAG, "onPageStarted: $url")
+                if (url?.contains("companion-api.battlefield.com/companion/sso") == true) {
+                    reachedSsoCallback = true
+                }
                 checkAndExtractCookies()
             }
 
@@ -113,6 +116,9 @@ class WebLoginActivity : AppCompatActivity() {
             ): Boolean {
                 val url = request?.url?.toString()
                 Log.d(TAG, "shouldOverrideUrlLoading: $url")
+                if (url?.contains("companion-api.battlefield.com/companion/sso") == true) {
+                    reachedSsoCallback = true
+                }
                 checkAndExtractCookies()
                 return false
             }
@@ -121,6 +127,10 @@ class WebLoginActivity : AppCompatActivity() {
                 view: WebView?,
                 request: WebResourceRequest?
             ): WebResourceResponse? {
+                val url = request?.url?.toString()
+                if (url?.contains("companion-api.battlefield.com/companion/sso") == true) {
+                    reachedSsoCallback = true
+                }
                 runOnUiThread {
                     checkAndExtractCookies()
                 }
@@ -135,31 +145,46 @@ class WebLoginActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 Log.d(TAG, "onPageFinished: $url")
+                if (url?.contains("companion-api.battlefield.com/companion/sso") == true) {
+                    reachedSsoCallback = true
+                }
                 checkAndExtractCookies()
 
-                // Evaluate JS document.cookie as a fallback
-                webView.evaluateJavascript("document.cookie") { jsCookie ->
-                    if (!jsCookie.isNullOrEmpty() && jsCookie != "null") {
-                        val cookieMap = parseCookieString(jsCookie)
-                        if (capturedRemid == null && cookieMap.containsKey("remid")) {
-                            capturedRemid = cookieMap["remid"]
-                        }
-                        if (capturedSid == null && cookieMap.containsKey("sid")) {
-                            capturedSid = cookieMap["sid"]
-                        }
-                        if (capturedRemid != null && capturedSid != null) {
-                            checkCompletion()
-                        }
+                // Evaluate JS document.cookie as a fallback (strip JSON string quotes returned by evaluateJavascript)
+                webView.evaluateJavascript("document.cookie") { rawJsCookie ->
+                    if (!rawJsCookie.isNullOrEmpty() && rawJsCookie != "null") {
+                        val cleaned = rawJsCookie
+                            .trim()
+                            .removeSurrounding("\"")
+                            .replace("\\\"", "\"")
+                        val cookieMap = parseCookieString(cleaned)
+                        cookieMap["remid"]?.takeIf { it.isNotEmpty() }?.let { capturedRemid = it }
+                        cookieMap["sid"]?.takeIf { it.isNotEmpty() }?.let { capturedSid = it }
+                        maybeTriggerCompletion()
                     }
                 }
             }
         }
 
-        // 200ms 高频极速轮询协程：跨多 Domain 检查 CookieManager
+        // 登录/重新登录前先彻底清理旧 WebView Cookie，避免 200ms 轮询瞬间抓到过期旧 Cookie 误关闭
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.setAcceptCookie(true)
+        cookieManager.setAcceptThirdPartyCookies(webView, true)
+        cookieManager.removeAllCookies {
+            cookieManager.flush()
+            startPollingAndLoad()
+        }
+    }
+
+    private fun startPollingAndLoad() {
+        // 200ms 高频轮询协程：跨多 Domain 持续刷新最新 Cookie（确保重定向轮换后的最终值被捕获）
         lifecycleScope.launch {
-            while (!countdownStarted) {
+            while (!isFinishing && !isDestroyed) {
                 delay(200)
-                checkAndExtractCookies()
+                readLatestCookiesFromManager()
+                if (!countdownStarted) {
+                    maybeTriggerCompletion()
+                }
             }
         }
 
@@ -168,8 +193,13 @@ class WebLoginActivity : AppCompatActivity() {
     }
 
     private fun checkAndExtractCookies() {
-        if (countdownStarted) return
+        readLatestCookiesFromManager()
+        if (!countdownStarted) {
+            maybeTriggerCompletion()
+        }
+    }
 
+    private fun readLatestCookiesFromManager() {
         val cookieManager = CookieManager.getInstance()
         cookieManager.flush()
 
@@ -198,19 +228,19 @@ class WebLoginActivity : AppCompatActivity() {
 
             if (cookieStr.isNotEmpty()) {
                 val cookieMap = parseCookieString(cookieStr)
-                if (capturedRemid == null && cookieMap.containsKey("remid")) {
-                    capturedRemid = cookieMap["remid"]
-                    Log.d(TAG, "Successfully captured remid from [$url]: $capturedRemid")
+                cookieMap["remid"]?.takeIf { it.isNotEmpty() }?.let { newRemid ->
+                    if (newRemid != capturedRemid) {
+                        capturedRemid = newRemid
+                        Log.d(TAG, "Captured/updated remid from [$url]")
+                    }
                 }
-                if (capturedSid == null && cookieMap.containsKey("sid")) {
-                    capturedSid = cookieMap["sid"]
-                    Log.d(TAG, "Successfully captured sid from [$url]: $capturedSid")
+                cookieMap["sid"]?.takeIf { it.isNotEmpty() }?.let { newSid ->
+                    if (newSid != capturedSid) {
+                        capturedSid = newSid
+                        Log.d(TAG, "Captured/updated sid from [$url]")
+                    }
                 }
             }
-        }
-
-        if (capturedRemid != null && capturedSid != null) {
-            checkCompletion()
         }
     }
 
@@ -220,25 +250,38 @@ class WebLoginActivity : AppCompatActivity() {
         for (pair in pairs) {
             val parts = pair.trim().split("=", limit = 2)
             if (parts.size == 2) {
-                val key = parts[0].trim()
-                val value = parts[1].trim()
-                map[key] = value
-                map[key.lowercase(Locale.US)] = value
+                val key = parts[0].trim().removeSurrounding("\"")
+                val value = parts[1].trim().removeSurrounding("\"")
+                if (key.isNotEmpty() && value.isNotEmpty() && !value.equals("deleted", ignoreCase = true)) {
+                    map[key] = value
+                    map[key.lowercase(Locale.US)] = value
+                }
             }
         }
         return map
     }
 
-    private fun checkCompletion() {
-        if (capturedRemid != null && capturedSid != null && !countdownStarted) {
+    private fun maybeTriggerCompletion() {
+        if (countdownStarted) return
+        val hasBoth = !capturedRemid.isNullOrEmpty() && !capturedSid.isNullOrEmpty()
+        // 兼容 PSN 等第三方联合登录：若已到达最终 SSO 回调页且至少拿到了 sid，也允许完成登录
+        val hasSsoSid = reachedSsoCallback && !capturedSid.isNullOrEmpty()
+
+        if (hasBoth || hasSsoSid) {
             countdownStarted = true
-            Log.d(TAG, "Both remid and sid captured! Saving session and closing Activity...")
-            SessionManager.saveSession(this, capturedRemid!!, capturedSid!!)
             runOnUiThread {
                 statusBanner.visibility = View.VISIBLE
             }
             lifecycleScope.launch {
+                // 等待重定向完全稳定并再读取一次最新 Cookie，确保保存的是轮换后的最终 remid / sid
                 delay(1500)
+                readLatestCookiesFromManager()
+                val finalRemid = capturedRemid.orEmpty()
+                val finalSid = capturedSid.orEmpty()
+                if (finalRemid.isNotEmpty() || finalSid.isNotEmpty()) {
+                    Log.d(TAG, "Saving final cookies (hasRemid=${finalRemid.isNotEmpty()}, hasSid=${finalSid.isNotEmpty()}) and closing Activity...")
+                    SessionManager.saveSession(this@WebLoginActivity, finalRemid, finalSid)
+                }
                 finish()
             }
         }
